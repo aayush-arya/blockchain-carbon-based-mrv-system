@@ -143,3 +143,15 @@ def test_validate_endpoint_rejects_graphic_and_accepts_photo_with_review():
 def test_validate_endpoint_rejects_empty_upload():
     res = client.post("/validate", files={"image": ("empty.jpg", b"", "image/jpeg")})
     assert res.status_code == 400
+
+
+@pytest.mark.parametrize("size", [(1, 1), (2, 2), (3, 7), (199, 600)])
+def test_tiny_images_are_rejected_as_too_small_not_crashed(size):
+    # Regression: a 1x1 JPEG made the gradient/Laplacian maths raise, so the AI service returned
+    # a 500 and the backend told the user the verification service was "starting up".
+    buf = io.BytesIO()
+    Image.new("RGB", size, (90, 120, 60)).save(buf, format="PNG")
+    result = run_gate(buf.getvalue())
+    assert result.verdict == "reject"
+    assert [r.code for r in result.reasons] == ["too_small"]
+

@@ -117,6 +117,9 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin}
       S3_FORCE_PATH_STYLE: "true"
       ML_SERVICE_URL: http://ml-service:8010
+      # Evidence-image gate (see docs/SECURITY.md). On by default; CI's mobile job turns it off
+      # because that suite uploads a 1x1 placeholder JPEG to test queueing and syncing, not the gate.
+      IMAGE_GATE_ENABLED: ${IMAGE_GATE_ENABLED:-true}
       # Off by default: this compose file doesn't stand up the Fabric network (see
       # network/README.md) - flip to true only once that's running separately and the
       # FABRIC_* paths below point at its generated crypto material.

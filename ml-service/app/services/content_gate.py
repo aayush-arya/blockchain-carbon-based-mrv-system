@@ -210,6 +210,9 @@ def evaluate_metrics(metrics: dict[str, float]) -> list[Reason]:
             )
         )
 
+    if "palette_top8" not in metrics:  # size-only metrics from the early too-small exit
+        return reasons
+
     palette, flat = metrics["palette_top8"], metrics["flat_ratio"]
     unnatural, vivid = metrics["unnatural_ratio"], metrics["vivid_ratio"]
 
@@ -284,6 +287,13 @@ def run_gate(image_bytes: bytes) -> GateResult:
             "reject",
             [Reason("undecodable", "The file could not be read as an image (JPEG, PNG and WebP are supported - convert HEIC photos to JPEG first).", "reject")],
         )
+
+    # Size first: pixel statistics are meaningless on a thumbnail-sized image, and the gradient
+    # and Laplacian maths raise on arrays of only a few pixels (a 1x1 file used to crash this
+    # with a 500, which the backend then reported as "service unavailable").
+    if min(image.size) < settings.gate_min_side_px:
+        too_small = evaluate_metrics({"width": float(image.width), "height": float(image.height)})
+        return GateResult("reject", too_small, {"width": float(image.width), "height": float(image.height)}, {})
 
     reasons: list[Reason] = []
     metrics = compute_metrics(image)

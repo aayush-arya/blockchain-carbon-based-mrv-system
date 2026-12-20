@@ -100,6 +100,9 @@ jobs:
         env:
           FABRIC_ENABLED: false
           ML_MODEL_MODE: heuristic
+          # The mobile suite uploads a 1x1 placeholder JPEG to test queueing/sync, which the
+          # evidence-image gate (correctly) rejects as too small.
+          IMAGE_GATE_ENABLED: false
 
       - working-directory: apps/mobile
         run: flutter pub get
