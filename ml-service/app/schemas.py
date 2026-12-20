@@ -25,6 +25,19 @@ class AnalyzeResponse(BaseModel):
     explanation: AnalysisExplanation
 
 
+class GateReason(BaseModel):
+    code: str
+    message: str
+    severity: Literal["review", "reject"]
+
+
+class ValidateResponse(BaseModel):
+    verdict: Literal["accept", "review", "reject"]
+    reasons: list[GateReason]
+    metrics: dict[str, float]
+    exif: dict[str, object]
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     model_mode: ModelMode

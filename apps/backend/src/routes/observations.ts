@@ -2,9 +2,11 @@ import { Router } from 'express';
 import { authenticate, authorize, type AuthenticatedUser } from '../middleware/auth';
 import { evidenceUpload } from '../middleware/upload';
 import { recordAuditEvent } from '../services/auditService';
+import { assertNotLockedOut, describeRejection, verifyEvidenceImage } from '../services/imageGuard';
+import { env } from '../config/env';
 import { createObservation, getObservationById, listObservations } from '../services/observationService';
 import { asyncHandler } from '../utils/asyncHandler';
-import { ForbiddenError, ValidationError } from '../utils/errors';
+import { AppError, ForbiddenError, ValidationError } from '../utils/errors';
 import { createObservationSchema, listObservationsQuerySchema } from '../validators/observationSchemas';
 
 export const observationsRouter = Router();
@@ -24,6 +26,40 @@ observationsRouter.post(
     }
     const input = createObservationSchema.parse(req.body);
 
+    // Evidence-image gate: nothing is stored until the file proves to be a real field photo.
+    let imageReview: { code: string; message: string }[] = [];
+    if (env.IMAGE_GATE_ENABLED) {
+      await assertNotLockedOut(req.user!.id);
+      const check = await verifyEvidenceImage(req.file, {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        capturedAt: input.capturedAt,
+      });
+      if (check.verdict === 'reject') {
+        await recordAuditEvent({
+          actorId: req.user!.id,
+          action: 'observation.image_rejected',
+          entityType: 'field_observations',
+          entityId: null,
+          metadata: {
+            filename: req.file.originalname,
+            sizeBytes: req.file.size,
+            reasons: check.reasons.map((r) => r.code),
+          },
+          ipAddress: req.ip,
+        });
+        throw new AppError(422, 'IMAGE_REJECTED', describeRejection(check.reasons), {
+          reasons: check.reasons.map(({ code, message }) => ({ code, message })),
+        });
+      }
+      imageReview = check.reasons.map(({ code, message }) => ({ code, message }));
+    }
+
+    // Anything suspicious-but-not-blocking travels with the record so the validator sees it.
+    const reviewNote = imageReview.length
+      ? `\n\n[Automated image check - needs a closer look] ${imageReview.map((r) => r.message).join(' ')}`
+      : '';
+
     const result = await createObservation({
       contributorId: req.user!.id,
       organizationId: req.user!.organizationId,
@@ -32,7 +68,7 @@ observationsRouter.post(
       longitude: input.longitude,
       capturedAt: input.capturedAt,
       reportedAreaM2: input.reportedAreaM2,
-      notes: input.notes,
+      notes: input.notes || reviewNote ? `${input.notes ?? ''}${reviewNote}`.trim() : undefined,
       file: {
         buffer: req.file.buffer,
         originalname: req.file.originalname,
@@ -46,7 +82,11 @@ observationsRouter.post(
       action: 'observation.create',
       entityType: 'field_observations',
       entityId: result.observationId,
-      metadata: { evidenceFileId: result.evidenceFileId, exactHashDuplicate: Boolean(result.duplicateOf) },
+      metadata: {
+        evidenceFileId: result.evidenceFileId,
+        exactHashDuplicate: Boolean(result.duplicateOf),
+        imageReviewReasons: imageReview.map((r) => r.code),
+      },
       ipAddress: req.ip,
     });
 
@@ -54,6 +94,7 @@ observationsRouter.post(
       observationId: result.observationId,
       evidenceFileId: result.evidenceFileId,
       sha256: result.sha256,
+      imageWarnings: imageReview,
       duplicateWarning: result.duplicateOf
         ? {
             message: `This exact image was already submitted as part of observation ${result.duplicateOf.observationId}.`,

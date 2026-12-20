@@ -5,7 +5,8 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from PIL import UnidentifiedImageError
 
 from .config import settings
-from .schemas import AnalyzeResponse, HealthResponse
+from .schemas import AnalyzeResponse, GateReason, HealthResponse, ValidateResponse
+from .services.content_gate import run_gate
 from .services.inference import HEURISTIC_MODEL_NAME, PRETRAINED_MODEL_NAME, analyze_image
 
 logging.basicConfig(level=logging.INFO)
@@ -41,6 +42,30 @@ ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", 
 async def health() -> HealthResponse:
     model_name = PRETRAINED_MODEL_NAME if settings.model_mode == "pretrained" else HEURISTIC_MODEL_NAME
     return HealthResponse(status="ok", model_mode=settings.model_mode, model_name=model_name)
+
+
+@app.post("/validate", response_model=ValidateResponse)
+async def validate(image: UploadFile = File(...)) -> ValidateResponse:
+    """Upload-time gate: is this plausibly a real field photograph? Never raises for a bad
+    image - an undecodable, oversized or irrelevant file comes back as verdict=reject."""
+    body = await image.read()
+    if len(body) == 0:
+        raise HTTPException(status_code=400, detail="Empty file")
+    if len(body) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Image exceeds the 15MB limit")
+
+    try:
+        result = run_gate(body)
+    except Exception:
+        logger.exception("Content gate failed")
+        raise HTTPException(status_code=500, detail="Content check failed") from None
+
+    return ValidateResponse(
+        verdict=result.verdict,
+        reasons=[GateReason(code=r.code, message=r.message, severity=r.severity) for r in result.reasons],
+        metrics=result.metrics,
+        exif=result.exif,
+    )
 
 
 @app.post("/analyze", response_model=AnalyzeResponse)

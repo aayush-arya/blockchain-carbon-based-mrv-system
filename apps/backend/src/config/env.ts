@@ -35,6 +35,23 @@ const envSchema = z.object({
   ML_SERVICE_URL: z.string().default('http://localhost:8010'),
   ML_SERVICE_TIMEOUT_MS: z.coerce.number().default(30000),
 
+  // Evidence-image gate (services/imageGuard.ts): blocks uploads that are not real field photos.
+  IMAGE_GATE_ENABLED: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
+  // What to do when the AI service can't be reached to check an image. 'closed' refuses the
+  // upload (safe default - an outage must not become a way around the check); 'open' accepts it
+  // and flags it for a validator instead.
+  IMAGE_GATE_FAIL_MODE: z.enum(['closed', 'open']).default('closed'),
+  IMAGE_GATE_TIMEOUT_MS: z.coerce.number().default(60000),
+  // Rejected uploads per user per hour before further uploads are refused (abuse throttle).
+  IMAGE_REJECT_STRIKE_LIMIT: z.coerce.number().default(5),
+  // Photo GPS further than this from the claimed site, or an EXIF capture time further than this
+  // from the claimed time, flags the observation for validator review.
+  IMAGE_GPS_TOLERANCE_KM: z.coerce.number().default(5),
+  IMAGE_TIME_TOLERANCE_HOURS: z.coerce.number().default(48),
+
   DUPLICATE_PROXIMITY_METERS: z.coerce.number().default(50),
   DUPLICATE_TIME_WINDOW_HOURS: z.coerce.number().default(48),
 

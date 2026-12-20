@@ -148,6 +148,14 @@ paths:
                   observationId: { type: string, format: uuid }
                   evidenceFileId: { type: string, format: uuid }
                   sha256: { type: string }
+                  imageWarnings:
+                    type: array
+                    description: Non-blocking findings from the evidence-image check (also appended to the observation notes for the validator)
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string }
+                        message: { type: string }
                   duplicateWarning:
                     nullable: true
                     type: object
@@ -156,6 +164,14 @@ paths:
                       message: { type: string }
                       observationId: { type: string }
                       uploadedAt: { type: string, format: date-time }
+        "400":
+          description: The file's bytes are not a JPEG/PNG/WebP/HEIC image, or do not match its declared type (e.g. a .doc renamed to .jpg)
+        "422":
+          description: "IMAGE_REJECTED - the image is not plausibly a field photograph (illustration, screenshot, irrelevant scene, too small, undecodable). `error.details.reasons` lists why."
+        "429":
+          description: TOO_MANY_REJECTED_UPLOADS - repeated rejected uploads by this user within the hour
+        "503":
+          description: IMAGE_CHECK_UNAVAILABLE - the image verification service is starting up; retry shortly
     get:
       tags: [Observations]
       summary: List observations (field_operator accounts only ever see their own)

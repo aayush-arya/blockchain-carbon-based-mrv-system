@@ -47,6 +47,37 @@ class ClassificationResult:
     scores: dict[str, float]
 
 
+# Relevance gate: the three habitats compete against things an upload is realistically
+# mistaken for or deliberately swapped with. CLIP's softmax is over ALL of these together, so
+# probability mass on the field prompts falls when the image looks like one of the distractors.
+FIELD_PROMPTS: tuple[str, ...] = tuple(ECOSYSTEM_PROMPTS.values()) + (
+    "a photo of a coastal wetland, tidal flat, estuary or shoreline vegetation",
+    "an aerial or drone photo of a coastline, mangrove, marsh or shallow sea",
+)
+DISTRACTOR_PROMPTS: dict[str, str] = {
+    "a cartoon or comic book character": "a photo of a cartoon, comic book or anime character",
+    "a movie poster or superhero": "a movie poster, superhero costume or fictional character",
+    "an illustration or digital artwork": "a digital illustration, drawing, painting or 3D render",
+    "a screenshot of an app or website": "a screenshot of a phone app, website or computer screen",
+    "a document or text": "a photo or scan of a text document, receipt, form or slide",
+    "a meme or logo": "a meme, logo, icon, sticker or banner with text",
+    "a person or selfie": "a selfie or portrait photo of a person's face",
+    "a group of people": "a photo of a crowd or group of people",
+    "a pet or animal": "a close-up photo of a pet, cat, dog or zoo animal",
+    "an indoor room": "a photo inside a room, house, office or classroom",
+    "a city street or building": "a photo of a city street, building, car or road",
+    "food": "a photo of food, a meal or a drink",
+    "a product": "a product photo of a gadget, clothing or an object on a table",
+    "a night sky or space": "a photo of the night sky, stars, a planet or outer space",
+}
+
+
+@dataclass
+class RelevanceResult:
+    field_probability: float
+    top_distractor: str
+
+
 @lru_cache(maxsize=1)
 def _load_model() -> tuple[CLIPModel, CLIPProcessor]:
     """Loaded once per process (~6s from local cache, ~600MB one-time download on first ever
@@ -62,6 +93,26 @@ def warm_up() -> None:
     """Called at service startup so the first real request isn't the one that pays the load
     cost - see main.py."""
     _load_model()
+
+
+def assess_relevance(image: Image.Image) -> RelevanceResult:
+    """Zero-shot 'is this a coastal-wetland field photo at all?' - the probability mass CLIP
+    puts on the field prompts versus the distractor prompts. Not a trained detector: it is a
+    strong filter for obviously unrelated content, not a guarantee."""
+    model, processor = _load_model()
+    labels = list(DISTRACTOR_PROMPTS.keys())
+    texts = list(FIELD_PROMPTS) + [DISTRACTOR_PROMPTS[k] for k in labels]
+
+    inputs = processor(text=texts, images=image.convert("RGB"), return_tensors="pt", padding=True)
+    with torch.no_grad():
+        outputs = model(**inputs)
+    probs = outputs.logits_per_image.softmax(dim=1)[0].tolist()
+
+    n_field = len(FIELD_PROMPTS)
+    field_probability = float(sum(probs[:n_field]))
+    distractor_probs = probs[n_field:]
+    top = labels[max(range(len(labels)), key=lambda i: distractor_probs[i])]
+    return RelevanceResult(field_probability=round(field_probability, 4), top_distractor=top)
 
 
 def classify_ecosystem(image: Image.Image) -> ClassificationResult:

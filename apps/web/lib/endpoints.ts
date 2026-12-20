@@ -96,6 +96,7 @@ export const observationsApi = {
       observationId: string;
       evidenceFileId: string;
       sha256: string;
+      imageWarnings: { code: string; message: string }[];
       duplicateWarning: { message: string; observationId: string; uploadedAt: string } | null;
     }>('/api/observations', formData);
   },

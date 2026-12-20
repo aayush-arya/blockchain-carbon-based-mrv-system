@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError } from '@/lib/api';
-import { mrvApi, observationsApi } from '@/lib/endpoints';
+import { mrvApi, observationsApi, systemApi } from '@/lib/endpoints';
 import { ECOSYSTEM_LABELS, formatCarbon } from '@/lib/utils';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -12,6 +12,9 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select, Textarea } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Feedback';
 import type { CarbonCalculationBreakdown, DuplicateSignal, EcosystemCode } from '@/lib/types';
+
+const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 type Step = 'capture' | 'analyze' | 'calculate' | 'done';
 
@@ -46,6 +49,7 @@ export default function NewObservationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [locating, setLocating] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [imageWarnings, setImageWarnings] = useState<string[]>([]);
 
   // Pipeline state
   const [mrvId, setMrvId] = useState<string | null>(null);
@@ -53,6 +57,13 @@ export default function NewObservationPage() {
   const [analysis, setAnalysis] = useState<Awaited<ReturnType<typeof mrvApi.analyze>>['analysis'] | null>(null);
   const [breakdown, setBreakdown] = useState<CarbonCalculationBreakdown | null>(null);
   const [duplicates, setDuplicates] = useState<DuplicateSignal[]>([]);
+
+  // The image check runs on the AI service, which sleeps on a free tier. Hitting the backend's
+  // health endpoint (which probes it) as the form opens starts waking it before the photo is
+  // submitted, so the upload doesn't have to wait for a cold start.
+  useEffect(() => {
+    systemApi.health().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -81,6 +92,21 @@ export default function NewObservationPage() {
   }
 
   function onImageChange(file: File | null) {
+    // Instant feedback for the obvious mistakes (a document, a huge file). The server repeats
+    // every one of these checks against the file's real bytes - this is only a courtesy.
+    if (file && !ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setError(
+        `"${file.name}" is not a supported photo (${file.type || 'unknown type'}). Upload a JPEG, PNG or WebP image taken at the site - documents such as .doc or .pdf cannot be used as evidence.`
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    if (file && file.size > MAX_IMAGE_BYTES) {
+      setError('That photo is larger than 15 MB. Please choose a smaller one.');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    setError(null);
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setImage(file);
     setImagePreview(file ? URL.createObjectURL(file) : null);
@@ -105,6 +131,7 @@ export default function NewObservationPage() {
         image,
       });
       if (created.duplicateWarning) setDuplicateWarning(created.duplicateWarning.message);
+      setImageWarnings((created.imageWarnings ?? []).map((w) => w.message));
 
       const mrvRecord = await mrvApi.create(created.observationId);
       await mrvApi.submit(mrvRecord.mrvRecord.id);
@@ -189,6 +216,10 @@ export default function NewObservationPage() {
               <form onSubmit={handleCaptureSubmit} className="flex flex-col gap-4">
                 <div>
                   <label className="text-sm font-medium text-ink">Evidence photo</label>
+                  <p className="mt-0.5 text-xs text-ink-faint">
+                    An original photo taken at the site (JPEG, PNG or WebP, up to 15 MB). Screenshots, graphics,
+                    downloaded pictures and documents are rejected automatically.
+                  </p>
                   <div
                     className="mt-1.5 flex cursor-pointer flex-col items-center justify-center gap-2 rounded border border-dashed border-border bg-surface-sunken px-4 py-8 text-center hover:border-brand-400"
                     onClick={() => fileInputRef.current?.click()}
@@ -294,6 +325,16 @@ export default function NewObservationPage() {
                 <p className="rounded border border-status-warning/30 bg-status-warning-bg px-3 py-2 text-sm text-status-warning">
                   {duplicateWarning}
                 </p>
+              )}
+              {imageWarnings.length > 0 && (
+                <div className="rounded border border-status-warning/30 bg-status-warning-bg px-3 py-2 text-sm text-status-warning">
+                  <p className="font-medium">The automatic image check flagged this photo for a validator to look at:</p>
+                  <ul className="mt-1 list-disc pl-5 text-xs">
+                    {imageWarnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {!analysis && !busy && (
                 <>
@@ -407,6 +448,7 @@ export default function NewObservationPage() {
                       setBreakdown(null);
                       setDuplicates([]);
                       setDuplicateWarning(null);
+                      setImageWarnings([]);
                       onImageChange(null);
                       setNotes('');
                       setLatitude('');

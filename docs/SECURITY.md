@@ -52,15 +52,48 @@ been independently audited or penetration-tested.
 - Evidence photos are size-limited (15MB) and filtered against an image-MIME allowlist (JPEG,
   PNG, WebP, HEIC/HEIF) in `middleware/upload.ts`. Multer holds the file in memory, not on disk,
   before it's hashed and handed to the storage driver.
-- **Honest limitation:** the MIME check reads the multipart part's declared `Content-Type`, not
-  the file's actual magic bytes - it stops accidental wrong-type uploads, not a deliberately
-  spoofed one. There's no server-side image re-encoding step, so a malformed-but-MIME-valid file
-  could theoretically reach storage. Given evidence images are only ever read back by
-  authenticated users (never rendered as HTML, never executed), the practical risk here is low,
-  but it's a real gap if this were handling untrusted uploads at larger scale.
 - Every evidence file's SHA-256 is computed server-side at upload time and used for both
   duplicate detection and the on-chain evidence hash - it's derived from the actual bytes
   received, not trusted from the client.
+
+### Evidence image validation
+
+The MIME allowlist above only checks what the browser *claims*. On top of it, every upload to
+`POST /api/observations` passes a layered gate **before anything is stored**
+(`services/imageGuard.ts` + `ml-service/app/services/content_gate.py`), cheapest check first.
+Each layer is listed with what it can and cannot stop:
+
+| # | Layer | Stops | Does not stop |
+|---|-------|-------|---------------|
+| 1 | **Magic bytes** - the file's real format must be JPEG/PNG/WebP/HEIC *and* match the declared type | A `.doc`/`.docx`/`.pdf`/`.svg`/script renamed to `.jpg`; a PNG labelled JPEG | A real image of the wrong thing |
+| 2 | **Decode safety** - full decode, 80MP decompression-bomb limit | Corrupt, truncated or polyglot files; "zip bomb" images | - |
+| 3 | **Size / quality** - minimum 200px short side; very blurry photos flagged | Thumbnails, icons, avatars | Sharp but irrelevant photos |
+| 4 | **Synthetic-image statistics** (always on, numpy only) - palette concentration, flat-region share, saturated-colour share | Illustrations, comic/poster art, logos, memes, screenshots, solid fills (rejected) | A *photograph* of something unrelated |
+| 5 | **Semantic relevance** (CLIP, only when `ML_MODEL_MODE=pretrained`) - is this a coastal wetland scene at all? | Realistic but irrelevant photos: people, pets, rooms, streets, food, posters-in-a-photo | Subtle cases - a forest photo from another country can still pass; it is zero-shot, not trained on blue-carbon imagery |
+| 6 | **Metadata cross-check** - EXIF GPS vs the claimed location, EXIF capture time vs the claimed time, editing-software tags, missing EXIF | Nothing is blocked; mismatches **flag the record for validator review** | A deliberately spoofed EXIF block |
+| 7 | **Abuse throttle** - 5 rejected uploads/hour per user (`IMAGE_REJECT_STRIKE_LIMIT`), every rejection audit-logged (`observation.image_rejected`) | Trial-and-error probing of the filter | - |
+| 8 | **Duplicate detection** (existing) - exact SHA-256 now, plus geo/time proximity at calculation | Re-submitting the same file | Re-encoded copies (no perceptual hash yet) |
+
+Verdicts: **reject** (blocked, 422 `IMAGE_REJECTED` with a plain-language reason), **review**
+(stored, reasons appended to the observation notes and shown to the operator and validator),
+**accept**. Only high-confidence signals reject; anything ambiguous is routed to a human rather
+than blocking a genuine surveyor with a false positive. The same checks re-run at AI-analysis
+time and surface as warnings on the analysis, so a record that predates the gate is still flagged.
+
+Operational behaviour: if the AI service cannot be reached the upload is **refused** with a
+retryable 503 (`IMAGE_GATE_FAIL_MODE=closed`, the default) so an outage cannot become a way
+around the check; `IMAGE_GATE_FAIL_MODE=open` instead accepts and flags the photo. The upload form
+pre-warms the (free-tier, sleeping) AI service when it opens to avoid hitting a cold start.
+
+**Honest limits:** this is a filter, not proof of authenticity. On the free hosted tier the
+semantic layer (5) is off - CLIP needs ~1.5GB RAM - so a realistic photo of something unrelated
+would pass the hosted gate with a "no camera metadata" review flag at most. A determined person
+can also photograph a screen, or strip/forge EXIF. Stronger options that were out of scope:
+signed in-app capture on the mobile client (the camera attests the photo; gallery uploads
+refused), perceptual-hash duplicate detection against other users, NSFW/face detection, C2PA
+content credentials, and trust scores per field operator. Validator review remains the final
+control.
+
 
 ## Object storage
 

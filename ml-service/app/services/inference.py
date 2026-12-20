@@ -5,6 +5,7 @@ from PIL import Image
 
 from ..config import settings
 from ..schemas import AnalysisExplanation, AnalyzeResponse
+from .content_gate import run_gate
 from .heuristic_classifier import classify_ecosystem as classify_heuristic
 from .vegetation_index import estimate_vegetation_coverage
 
@@ -55,6 +56,13 @@ def analyze_image(image_bytes: bytes) -> AnalyzeResponse:
         model_name = HEURISTIC_MODEL_NAME
         warnings = list(HEURISTIC_WARNINGS)
         features = classification.features
+
+    # Defence in depth: the upload endpoint already gates images, but analysis re-checks so a
+    # record that predates the gate (or slipped past it) is flagged for the validator.
+    gate = run_gate(image_bytes)
+    for reason in gate.reasons:
+        prefix = "Image check (would be rejected at upload)" if reason.severity == "reject" else "Image check"
+        warnings.append(f"{prefix}: {reason.message}")
 
     inference_ms = int((time.perf_counter() - start) * 1000)
 
