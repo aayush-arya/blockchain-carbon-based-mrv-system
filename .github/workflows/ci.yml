@@ -18,8 +18,8 @@ jobs:
 
       - run: cp .env.example .env
 
-      - name: Start Postgres, MinIO, and the AI service
-        run: docker compose up -d --build --wait postgres minio minio-init ml-service
+      - name: Start Postgres, S3 storage, and the AI service
+        run: docker compose up -d --build --wait postgres s3 ml-service
         env:
           # heuristic here, not the pretrained default - CI verifies the pipeline works, not
           # prediction quality, and heuristic mode needs no ~600MB checkpoint download.
@@ -96,7 +96,7 @@ jobs:
       - run: cp .env.example .env
 
       - name: Start the backend and everything it needs
-        run: docker compose up -d --build --wait postgres minio minio-init ml-service migrate backend
+        run: docker compose up -d --build --wait postgres s3 ml-service migrate backend
         env:
           FABRIC_ENABLED: false
           ML_MODEL_MODE: heuristic
@@ -121,7 +121,7 @@ jobs:
       - run: cp .env.example .env
 
       - name: Build and start the full app stack
-        run: docker compose up -d --build --wait postgres minio minio-init ml-service migrate backend web
+        run: docker compose up -d --build --wait postgres s3 ml-service migrate backend web
         env:
           ML_MODEL_MODE: heuristic
 

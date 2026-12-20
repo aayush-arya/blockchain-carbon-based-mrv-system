@@ -125,7 +125,7 @@ Next.js dashboard  ──REST─────────────────
 | Mobile | Flutter, Hive (offline queue) |
 | Backend API | Node.js, Express, TypeScript |
 | Database | PostgreSQL + PostGIS |
-| Object storage | S3-compatible (MinIO locally, AWS S3 in production) |
+| Object storage | S3-compatible (Adobe S3Mock locally, S3 / R2 / Supabase Storage in production) |
 | AI/ML | Python, FastAPI, PyTorch + Transformers (CLIP zero-shot), NumPy/Pillow |
 | Blockchain | Hyperledger Fabric (chaincode in Node.js) |
 | Web dashboard | Next.js, TypeScript, Tailwind CSS |
@@ -142,7 +142,7 @@ chaincode/
   mrv-contract/  Hyperledger Fabric chaincode (Node.js)
 ml-service/    Python FastAPI AI/ML inference service
 network/       Hyperledger Fabric network config (test network)
-infra/         Docker Compose, Postgres init, MinIO config
+infra/         Docker Compose, Postgres init
 docs/          Architecture, API, schema, setup documentation
 ```
 
@@ -182,14 +182,13 @@ are for local development, not production).
 docker compose up -d --build
 ```
 
-This builds and starts Postgres/PostGIS, MinIO, the AI/ML service, runs database migrations
+This builds and starts Postgres/PostGIS, an S3-compatible storage server, the AI/ML service, runs database migrations
 once, then starts the backend API and web dashboard:
 
 | Service | URL |
 |---|---|
 | Web dashboard | http://localhost:3000 |
 | Backend API | http://localhost:4000 (health: `/api/system/health`, interactive docs: `/api/docs`) |
-| MinIO console | http://localhost:9003 |
 
 Create a field-operator account from the dashboard's register page. Validator/admin accounts
 are never created through open sign-up (see `authService.registerUser`) — seed them by running
@@ -210,11 +209,11 @@ it up, then set `FABRIC_ENABLED=true` in `.env` and restart the backend.
 
 ### Local development (no Docker for the app itself)
 
-Requires Node.js 20+, Python 3.11+, and Docker only for Postgres/MinIO.
+Requires Node.js 20+, Python 3.11+, and Docker only for Postgres and S3 storage.
 
 ```bash
 cp .env.example .env          # edit if needed
-docker compose up -d postgres minio minio-init ml-service
+docker compose up -d postgres s3 ml-service
 npm install
 npm run migrate:up --workspace=apps/backend
 npm run seed --workspace=apps/backend     # creates validator/admin dev accounts

@@ -102,7 +102,7 @@ control.
   itself or 302-redirects to a short-lived (15 min) presigned S3 URL - never a permanent one.
 - The presigned URL's *signing* endpoint (`S3_PUBLIC_ENDPOINT`) is deliberately separate from the
   *operational* endpoint the backend uses for its own S3 calls (`S3_ENDPOINT`) - in Docker
-  Compose these differ (internal `minio` hostname vs. the host's published port), since the
+  Compose these differ (internal `s3` hostname vs. the host's published port), since the
   browser that has to follow the redirect can't resolve the Docker-internal name. Signing is a
   local, offline cryptographic computation either way; no request is made to the public endpoint
   to produce the signature.
