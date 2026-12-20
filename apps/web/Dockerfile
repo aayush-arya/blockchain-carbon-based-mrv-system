@@ -20,6 +20,10 @@ FROM node:20-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
+# Next's standalone server binds to $HOSTNAME, and Docker sets HOSTNAME to the container ID, so
+# without this it listens only on that address and `localhost:3000` (the compose healthcheck,
+# and anything else inside the container) is refused.
+ENV HOSTNAME=0.0.0.0
 
 # `output: standalone` traces a minimal server + node_modules subset, relative to the
 # outermost workspace root (a monorepo quirk) - hence the apps/web/server.js path below.
