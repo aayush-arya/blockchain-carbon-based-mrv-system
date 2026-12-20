@@ -79,14 +79,23 @@ The repo's `render.yaml` (Blueprint) deploys both at once.
    specifically only because it's staying in `heuristic` mode, which never loads it anyway.
 4. Once `blue-carbon-ai` is live, copy its URL (top of its Render page, `https://blue-carbon-ai-xxxx.onrender.com`)
    into `blue-carbon-backend`'s `ML_SERVICE_URL` env var and save (triggers a redeploy).
-5. Free-tier services spin down after ~15 minutes idle - `.github/workflows/keep-alive.yml`
-   pings both services every 10 minutes specifically to prevent that, so in practice a visitor
-   shouldn't hit a cold start at all. A cold health check confirms both are alive regardless:
+5. Free-tier services spin down after ~15 minutes idle, and Render gives the whole workspace
+   only **750 free instance-hours a month**. Keeping one service awake 24/7 costs ~744h, so two
+   cannot both be kept awake - doing that got this backend "Suspended by Free Tier Usage
+   Exceeded" once and it stayed dark for days. So nothing keeps the backend warm
+   around the clock: the web app's login page wakes it on load and shows a "waking the server"
+   notice, so a cold start is a short wait rather than an error. `.github/workflows/keep-alive.yml`
+   only makes one database query a day, so Supabase never pauses the free project for inactivity
+   (unlike a cold start, that is not something the web app can recover from). `render.yaml` points Render's own health check at
+   `/api/system/live`, which has no dependencies: pointing it at the full `/api/system/health`
+   meant a sleeping AI service or paused database made Render mark a healthy backend as failed
+   and stop routing traffic to it. Verify with:
    ```bash
-   curl https://blue-carbon-backend-xxxx.onrender.com/api/system/health
+   curl https://blue-carbon-backend-xxxx.onrender.com/api/system/live    # process is up
+   curl https://blue-carbon-backend-xxxx.onrender.com/api/system/health  # + database/storage/AI
    ```
-   `blockchain` should read `"disabled"` (honest, matching `FABRIC_ENABLED=false`) - everything
-   else should read `"ok"`.
+   In `/health`, `blockchain` should read `"disabled"` (matching `FABRIC_ENABLED=false`);
+   `ai_service` may read `error` while that service sleeps, which no longer fails the API.
 
 ## 4. Web dashboard — Vercel
 
@@ -137,6 +146,6 @@ network, not a black-box API response.
 
 Every step above uses a free tier: Supabase's free project tier, Cloudflare R2's free monthly
 allowance (10GB storage, no egress fees), and Render's free web service tier. Render's free
-tier's main real constraint is the cold-start after idling, kept from actually happening by the
-keep-alive workflow above - a reasonable trick for a portfolio/recruiter link, not something to
-rely on for a real paid product without upgrading the plan instead.
+tier's main real constraints are the cold start after idling and the 750 shared instance-hours
+a month - the web app's wake-up screen and the daily keep-alive query are designed around them (see step 3.5). Not
+something to rely on for a real paid product without upgrading the plan instead.

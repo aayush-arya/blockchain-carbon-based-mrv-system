@@ -24,10 +24,10 @@ Dronacharya College of Engineering.
 - **AI/ML service:** [blue-carbon-ai.onrender.com](https://blue-carbon-ai.onrender.com/health)
 
 Hosted on free tiers (Vercel + Render + Supabase). Render's free tier spins a service down after
-~15 minutes idle - a [scheduled keep-alive workflow](.github/workflows/keep-alive.yml) pings both
-hosted services every 10 minutes specifically so that doesn't happen in practice; if it's ever
-skipped a run, the first request after a while can take up to a couple of minutes to wake up,
-and a reload after that is fast. Hyperledger Fabric runs locally only, not in this hosted deployment -
+~15 minutes idle, so the first visit after a quiet spell can take up to a couple of minutes to wake
+the backend - the login page starts waking it as soon as it opens and shows a "waking the server"
+notice, and a reload after that is fast. A [daily workflow](.github/workflows/keep-alive.yml) makes
+one database query so Supabase doesn't pause the free project for inactivity. Hyperledger Fabric runs locally only, not in this hosted deployment -
 see [Why Fabric stays local](docs/DEPLOYMENT.md#why-fabric-stays-local) for why, and
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for how this deployment itself was put together.
 

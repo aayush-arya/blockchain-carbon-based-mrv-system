@@ -31,6 +31,9 @@ export function createApp(): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  // Render (and most hosts) terminate TLS at a proxy. Without this, every visitor shares the
+  // proxy's IP as far as the rate limiter is concerned, and express-rate-limit complains.
+  app.set('trust proxy', 1);
   app.use(requestId);
 
   // Ahead of helmet(): Swagger UI's own bundle relies on an inline init script, which

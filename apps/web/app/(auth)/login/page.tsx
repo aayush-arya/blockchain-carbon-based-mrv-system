@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
-import { ApiError } from '@/lib/api';
+import { ApiError, NETWORK_ERROR_CODE, waitForBackend } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 
@@ -17,16 +17,59 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const [quickLoginRole, setQuickLoginRole] = useState<'validator' | 'admin' | null>(null);
+  // The hosted backend runs on a free tier that sleeps when idle. Wake it as soon as the page
+  // opens so it is usually ready by the time someone clicks, and tell them if it is not yet.
+  const [backendState, setBackendState] = useState<'checking' | 'ready' | 'unreachable'>('checking');
+
+  useEffect(() => {
+    let cancelled = false;
+    waitForBackend().then((ok) => {
+      if (!cancelled) setBackendState(ok ? 'ready' : 'unreachable');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function describeError(err: unknown): string {
+    if (err instanceof ApiError) return err.message;
+    return 'Something went wrong. Please try again.';
+  }
+
+  /** Logs in, first making sure the backend is awake, and retries once if the very first
+   * attempt lost a race with a still-waking server. */
+  async function loginWhenReady(loginEmail: string, loginPassword: string) {
+    if (backendState !== 'ready') {
+      const ok = await waitForBackend();
+      setBackendState(ok ? 'ready' : 'unreachable');
+      if (!ok) {
+        throw new ApiError(
+          0,
+          NETWORK_ERROR_CODE,
+          'The server is not responding right now. Please try again in a minute or two.'
+        );
+      }
+    }
+    try {
+      await login(loginEmail, loginPassword);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === NETWORK_ERROR_CODE) {
+        await login(loginEmail, loginPassword);
+        return;
+      }
+      throw err;
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      await login(email, password);
+      await loginWhenReady(email, password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      setError(describeError(err));
     } finally {
       setLoading(false);
     }
@@ -40,10 +83,10 @@ export default function LoginPage() {
         ? { email: 'validator@bluecarbon.dev', password: 'validator123' }
         : { email: 'admin@bluecarbon.dev', password: 'admin12345' };
     try {
-      await login(credentials.email, credentials.password);
+      await loginWhenReady(credentials.email, credentials.password);
       router.push('/dashboard');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+      setError(describeError(err));
     } finally {
       setQuickLoginRole(null);
     }
@@ -75,6 +118,11 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"
         />
+        {backendState === 'checking' && (
+          <p role="status" className="rounded border border-border bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+            Waking the server up - the first sign-in after a quiet spell can take up to a minute.
+          </p>
+        )}
         {error && (
           <p className="rounded border border-status-danger/30 bg-status-danger-bg px-3 py-2 text-sm text-status-danger">
             {error}

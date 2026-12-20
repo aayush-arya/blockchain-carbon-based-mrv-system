@@ -14,6 +14,17 @@ describe('GET /api/system/health', () => {
   });
 });
 
+describe('GET /api/system/live', () => {
+  it('answers instantly without depending on any other component', async () => {
+    const app = createApp();
+    const res = await request(app).get('/api/system/live');
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
+    expect(res.body).not.toHaveProperty('components');
+  });
+});
+
 describe('unmatched routes', () => {
   it('returns a structured 404', async () => {
     const app = createApp();

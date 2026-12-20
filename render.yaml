@@ -16,7 +16,7 @@ services:
     plan: free
     dockerfilePath: ./apps/backend/Dockerfile
     dockerContext: .
-    healthCheckPath: /api/system/health
+    healthCheckPath: /api/system/live
     envVars:
       - key: NODE_ENV
         value: production

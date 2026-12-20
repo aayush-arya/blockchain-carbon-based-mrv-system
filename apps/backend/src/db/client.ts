@@ -7,6 +7,11 @@ const pool = new Pool({
   connectionString: env.DATABASE_URL,
   max: 10,
   idleTimeoutMillis: 30000,
+  // Fail fast instead of hanging forever when the database is paused/unreachable (Supabase's
+  // free tier pauses idle projects) - a bounded error is recoverable, an endless hang is not.
+  connectionTimeoutMillis: 8000,
+  query_timeout: 20000,
+  keepAlive: true,
 });
 
 pool.on('error', (err) => {

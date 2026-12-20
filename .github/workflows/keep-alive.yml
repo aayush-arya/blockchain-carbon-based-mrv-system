@@ -1,27 +1,50 @@
-name: Keep hosted demo warm
+name: Daily database keep-alive
 
-# Render's free tier spins a service down after ~15 minutes idle, and the next request then
-# pays a cold-start cost of anywhere from ~50s to several minutes - unacceptable for a link a
-# recruiter clicks once. Pinging both hosted services well inside that 15-minute window keeps
-# them continuously warm, so cold starts should no longer happen in practice. This does not
-# fix "free tier has a sleep policy" (nothing on our side can) - it makes that policy never
-# actually trigger.
+# Cold starts are handled by the web app itself: the login page wakes the backend on load and
+# shows a "waking the server" notice, so nobody needs the backend kept warm around the clock.
+# (Doing that is also what exhausted Render's 750 free instance-hours a month and got the
+# backend suspended - one always-on service is ~744h, two are ~1,488h.)
+#
+# What the web app CANNOT recover from is Supabase pausing the free database after about a
+# week without activity. This job makes one real database query a day, which counts as
+# activity. It wakes the backend for a few minutes a day (well under 1 instance-hour a month).
+#
+# Two more failure modes are handled:
+#  1. GitHub silently DISABLES scheduled workflows after 60 days without repository activity.
+#     The first step re-enables this workflow on every run, which resets that clock.
+#  2. The job fails loudly if the backend or database is unreachable, and GitHub emails the
+#     repo owner about a failed scheduled run, instead of showing a misleading green check.
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "45 21 * * *"
   workflow_dispatch: {}
+
+permissions:
+  actions: write
+  contents: read
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Ping backend health endpoint
-        run: |
-          curl -sS -m 120 -o /dev/null -w "backend: %{http_code} in %{time_total}s\n" \
-            https://blue-carbon-backend-tvtf.onrender.com/api/system/health || true
+      - name: Keep this workflow enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable keep-alive.yml --repo "$GITHUB_REPOSITORY" || true
 
-      - name: Ping AI service health endpoint
+      - name: Wake the backend (liveness - no dependencies)
         run: |
-          curl -sS -m 120 -o /dev/null -w "ai-service: %{http_code} in %{time_total}s\n" \
-            https://blue-carbon-ai.onrender.com/health || true
+          curl -sS -m 150 --retry 4 --retry-delay 15 --retry-all-errors --fail -o /dev/null \
+            -w "backend live: %{http_code} in %{time_total}s\n" \
+            https://blue-carbon-backend-tvtf.onrender.com/api/system/live \
+          || curl -sS -m 150 --retry 2 --retry-delay 15 --retry-all-errors --fail -o /dev/null \
+            -w "backend live (legacy health): %{http_code} in %{time_total}s\n" \
+            https://blue-carbon-backend-tvtf.onrender.com/api/system/health
+
+      - name: Check the backend can reach its database
+        run: |
+          curl -sS -m 60 --retry 2 --retry-delay 10 --retry-all-errors --fail \
+            -w "\nbackend health: %{http_code} in %{time_total}s\n" \
+            https://blue-carbon-backend-tvtf.onrender.com/api/system/health
