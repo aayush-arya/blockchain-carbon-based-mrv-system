@@ -5,6 +5,7 @@ import path from 'node:path';
 import { GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl as awsGetSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../config/env';
+import { logger } from '../utils/logger';
 
 export interface ReadStreamResult {
   stream: NodeJS.ReadableStream;
@@ -130,7 +131,8 @@ class S3StorageDriver implements StorageDriver {
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
       return true;
-    } catch {
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Object storage health check failed');
       return false;
     }
   }

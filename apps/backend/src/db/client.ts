@@ -1,6 +1,7 @@
 import { Kysely, PostgresDialect } from 'kysely';
 import { Pool } from 'pg';
 import { env } from '../config/env';
+import { logger } from '../utils/logger';
 import type { Database } from './types';
 
 const pool = new Pool({
@@ -27,7 +28,10 @@ export async function checkDatabaseConnection(): Promise<boolean> {
   try {
     await db.selectFrom('ecosystem_types').select('id').limit(1).execute();
     return true;
-  } catch {
+  } catch (err) {
+    // Without this the health endpoint only ever said "503" and the reason (paused Supabase
+    // project, bad credentials, unmigrated schema...) was invisible in the host's logs.
+    logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Database health check failed');
     return false;
   }
 }
